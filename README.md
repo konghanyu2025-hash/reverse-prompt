@@ -24,6 +24,7 @@ reverse-prompt ./my-project --output prompt.md
 reverse-prompt ./my-project --mode rebuild
 reverse-prompt ./my-project --mode explain
 reverse-prompt ./my-project --mode handoff
+reverse-prompt ./my-project --language zh-CN
 reverse-prompt ./my-project --budget 20000
 reverse-prompt ./my-project --include "src/**,README.md"
 reverse-prompt ./my-project --ignore "node_modules,dist,.next"
@@ -36,6 +37,16 @@ The default output file is `reverse-prompt.md`.
 - `rebuild`: generate a prompt for rebuilding a functionally similar project.
 - `explain`: generate a project handoff and understanding document.
 - `handoff`: generate a maintainer-oriented AI handoff prompt.
+
+## Languages
+
+English is the default output language. Use Simplified Chinese with:
+
+```bash
+reverse-prompt ./my-project --language zh-CN
+```
+
+The Chinese renderer translates the generated prompt structure, labels, confidence states, scan summary, and built-in guidance. Source-derived project text stays in its original language.
 
 ## What It Extracts
 

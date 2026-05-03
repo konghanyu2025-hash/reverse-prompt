@@ -10,3 +10,10 @@ test("enforceBudget truncates oversized markdown to the requested approximate to
   assert.ok(estimateTokens(truncated) <= budget);
   assert.match(truncated, /Output truncated/);
 });
+
+test("enforceBudget localizes truncation note", () => {
+  const markdown = `${"内容".repeat(500)}\n`;
+  const truncated = enforceBudget(markdown, 80, "zh-CN");
+
+  assert.match(truncated, /输出已截断/);
+});

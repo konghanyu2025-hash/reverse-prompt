@@ -4,8 +4,9 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { analyzeProject } from "./analyzer.js";
 import { discoverFiles } from "./discovery.js";
+import { normalizeLanguage } from "./i18n.js";
 import { splitPatterns } from "./patterns.js";
-import { CliOptions, Mode } from "./types.js";
+import { CliOptions, Mode, OutputLanguage } from "./types.js";
 import { estimateTokens, renderMarkdown } from "./renderer.js";
 
 const HELP = `reverse-prompt
@@ -16,6 +17,8 @@ Usage:
 Options:
   -o, --output <file>     Output Markdown file (default: reverse-prompt.md)
   -m, --mode <mode>       Prompt mode: rebuild | explain | handoff (default: rebuild)
+  --language <lang>       Output language: en | zh-CN (default: en)
+  --lang <lang>           Alias for --language
   --budget <tokens>       Approximate output token budget
   --include <patterns>    Comma-separated include patterns
   --ignore <patterns>     Comma-separated ignore patterns
@@ -33,6 +36,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     const analysis = analyzeProject(options.targetPath, files);
     const markdown = renderMarkdown(analysis, {
       mode: options.mode,
+      language: options.language,
       budget: options.budget
     });
     const resolvedOutput = path.resolve(options.outputPath);
@@ -57,6 +61,7 @@ export async function parseArgs(argv: string[]): Promise<CliOptions> {
   let targetPath = ".";
   let outputPath = "reverse-prompt.md";
   let mode: Mode = "rebuild";
+  let language: OutputLanguage = "en";
   let budget: number | undefined;
   let includePatterns: string[] = [];
   let ignorePatterns: string[] = [];
@@ -90,6 +95,17 @@ export async function parseArgs(argv: string[]): Promise<CliOptions> {
       }
 
       mode = rawMode;
+      continue;
+    }
+
+    if (arg === "--language" || arg === "--lang") {
+      const rawLanguage = requireValue(argv, (index += 1), arg);
+      const parsedLanguage = normalizeLanguage(rawLanguage);
+      if (!parsedLanguage) {
+        throw new Error(`unsupported language "${rawLanguage}"; expected en or zh-CN.`);
+      }
+
+      language = parsedLanguage;
       continue;
     }
 
@@ -136,6 +152,7 @@ export async function parseArgs(argv: string[]): Promise<CliOptions> {
     targetPath: resolvedTarget,
     outputPath,
     mode,
+    language,
     budget,
     includePatterns,
     ignorePatterns

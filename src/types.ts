@@ -2,10 +2,13 @@ export type Confidence = "confirmed" | "inferred" | "missing";
 
 export type Mode = "rebuild" | "explain" | "handoff";
 
+export type OutputLanguage = "en" | "zh-CN";
+
 export interface CliOptions {
   targetPath: string;
   outputPath: string;
   mode: Mode;
+  language: OutputLanguage;
   budget?: number;
   includePatterns: string[];
   ignorePatterns: string[];

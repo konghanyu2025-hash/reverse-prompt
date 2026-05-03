@@ -44,6 +44,7 @@ test("analyzes a Node CLI project and renders a reconstruction prompt", async ()
   const files = await discoverFiles(root);
   const analysis = analyzeProject(root, files);
   const markdown = renderMarkdown(analysis, { mode: "rebuild" });
+  const chineseMarkdown = renderMarkdown(analysis, { mode: "handoff", language: "zh-CN" });
 
   assert.equal(analysis.projectName.value, "demo-cli");
   assert.equal(analysis.goal.value, "A CLI that greets users.");
@@ -60,6 +61,10 @@ test("analyzes a Node CLI project and renders a reconstruction prompt", async ()
   assert.match(markdown, /Greets users from the terminal/);
   assert.doesNotMatch(markdown, /API_TOKEN=secret/);
   assert.match(markdown, /API_TOKEN=\[redacted\]/);
+  assert.match(chineseMarkdown, /# AI 项目交接提示词/);
+  assert.match(chineseMarkdown, /## 扫描摘要/);
+  assert.match(chineseMarkdown, /\[已确认\] 项目目标/);
+  assert.match(chineseMarkdown, /维护者交接清单/);
 });
 
 test("detects Next.js pages and API route methods", async () => {

@@ -5,160 +5,224 @@ import {
   Insight,
   InterfaceSummary,
   Mode,
+  OutputLanguage,
   ProjectAnalysis
 } from "./types.js";
 import { sanitizePromptValue } from "./sanitize.js";
+import {
+  complexityLabel,
+  confidenceLabel,
+  directoryResponsibility,
+  factLabel,
+  fileKindLabel,
+  generatedText,
+  sectionTitle,
+  titleForMode
+} from "./i18n.js";
 
 export interface RenderOptions {
   mode: Mode;
+  language?: OutputLanguage;
   budget?: number;
 }
 
 export function renderMarkdown(analysis: ProjectAnalysis, options: RenderOptions): string {
+  const language = options.language ?? "en";
   const sections = [
-    renderHeader(analysis, options.mode),
-    renderScanSummary(analysis),
-    renderGoal(analysis),
-    renderTargetUsers(analysis),
-    renderTechStack(analysis),
-    renderFeatures(analysis),
-    renderArchitecture(analysis),
-    renderInterfaces(analysis),
-    renderCommands(analysis),
-    renderConfiguration(analysis),
-    renderConstraints(analysis),
-    renderAcceptanceCriteria(analysis),
-    renderUncertainty(analysis),
-    renderModePrompt(analysis, options.mode)
+    renderHeader(analysis, options.mode, language),
+    renderScanSummary(analysis, language),
+    renderGoal(analysis, language),
+    renderTargetUsers(analysis, language),
+    renderTechStack(analysis, language),
+    renderFeatures(analysis, language),
+    renderArchitecture(analysis, language),
+    renderInterfaces(analysis, language),
+    renderCommands(analysis, language),
+    renderConfiguration(analysis, language),
+    renderConstraints(analysis, language),
+    renderAcceptanceCriteria(analysis, language),
+    renderUncertainty(analysis, language),
+    renderModePrompt(analysis, options.mode, language)
   ];
 
   const markdown = sections.filter(Boolean).join("\n\n").trimEnd() + "\n";
-  return enforceBudget(markdown, options.budget);
+  return enforceBudget(markdown, options.budget, language);
 }
 
 export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);
 }
 
-export function enforceBudget(markdown: string, budget?: number): string {
+export function enforceBudget(markdown: string, budget?: number, language: OutputLanguage = "en"): string {
   if (!budget || budget <= 0 || estimateTokens(markdown) <= budget) {
     return markdown;
   }
 
-  const note = "\n\n> Output truncated to respect the requested token budget.\n";
+  const note =
+    language === "zh-CN"
+      ? "\n\n> 输出已截断以满足请求的 token 预算。\n"
+      : "\n\n> Output truncated to respect the requested token budget.\n";
   const maxChars = Math.max(0, budget * 4 - note.length);
   return `${markdown.slice(0, maxChars).trimEnd()}${note}`;
 }
 
-function renderHeader(analysis: ProjectAnalysis, mode: Mode): string {
-  const title =
-    mode === "explain"
-      ? "AI Project Explanation Prompt"
-      : mode === "handoff"
-        ? "AI Project Handoff Prompt"
-        : "AI Project Reconstruction Prompt";
+function renderHeader(analysis: ProjectAnalysis, mode: Mode, language: OutputLanguage): string {
+  if (language === "zh-CN") {
+    return [
+      `# ${titleForMode(mode, language)}`,
+      "",
+      `生成自：\`${safe(analysis.rootPath)}\``,
+      `项目：${formatFactInline(analysis.projectName, language)}`,
+      `模式：\`${mode}\``
+    ].join("\n");
+  }
+
   return [
-    `# ${title}`,
+    `# ${titleForMode(mode, language)}`,
     "",
     `Generated from: \`${safe(analysis.rootPath)}\``,
-    `Project: ${formatFactInline(analysis.projectName)}`,
+    `Project: ${formatFactInline(analysis.projectName, language)}`,
     `Mode: \`${mode}\``
   ].join("\n");
 }
 
-function renderScanSummary(analysis: ProjectAnalysis): string {
+function renderScanSummary(analysis: ProjectAnalysis, language: OutputLanguage): string {
   const languages = analysis.stats.languages.length
-    ? analysis.stats.languages.map((language) => `${language.language} (${language.files})`).join(", ")
-    : "No implementation languages detected";
-  const reasons = analysis.complexity.reasons.map((reason) => safe(reason)).join("; ");
+    ? analysis.stats.languages.map((item) => `${item.language} (${item.files})`).join(", ")
+    : generatedText("No implementation languages detected", language);
+  const reasons = analysis.complexity.reasons.map((reason) => safe(generatedText(reason, language))).join("; ");
+
+  if (language === "zh-CN") {
+    return [
+      `## ${sectionTitle("scanSummary", language)}`,
+      "",
+      `- 分析文件数：${analysis.stats.totalFiles}`,
+      `- 源码/测试/配置/文档/资源：${analysis.stats.sourceFiles}/${analysis.stats.testFiles}/${analysis.stats.configFiles}/${analysis.stats.documentationFiles}/${analysis.stats.assetFiles}`,
+      `- 扫描总大小：${formatBytes(analysis.stats.totalBytes)}`,
+      `- 语言：${safe(languages)}`,
+      `- 复杂度：${complexityLabel(analysis.complexity.level, language)}（分数 ${analysis.complexity.score}；${reasons}）`
+    ].join("\n");
+  }
 
   return [
-    "## Scan Summary",
+    `## ${sectionTitle("scanSummary", language)}`,
     "",
     `- Files analyzed: ${analysis.stats.totalFiles}`,
     `- Source/test/config/docs/assets: ${analysis.stats.sourceFiles}/${analysis.stats.testFiles}/${analysis.stats.configFiles}/${analysis.stats.documentationFiles}/${analysis.stats.assetFiles}`,
     `- Total scanned size: ${formatBytes(analysis.stats.totalBytes)}`,
     `- Languages: ${safe(languages)}`,
-    `- Complexity: ${analysis.complexity.level} (score ${analysis.complexity.score}; ${reasons})`
+    `- Complexity: ${complexityLabel(analysis.complexity.level, language)} (score ${analysis.complexity.score}; ${reasons})`
   ].join("\n");
 }
 
-function renderGoal(analysis: ProjectAnalysis): string {
-  return ["## Goal", "", bulletFact(analysis.goal)].join("\n");
+function renderGoal(analysis: ProjectAnalysis, language: OutputLanguage): string {
+  return [`## ${sectionTitle("goal", language)}`, "", bulletFact(analysis.goal, language)].join("\n");
 }
 
-function renderTargetUsers(analysis: ProjectAnalysis): string {
-  return ["## Target Users", "", renderFactList(analysis.targetUsers)].join("\n");
+function renderTargetUsers(analysis: ProjectAnalysis, language: OutputLanguage): string {
+  return [`## ${sectionTitle("targetUsers", language)}`, "", renderFactList(analysis.targetUsers, language)].join("\n");
 }
 
-function renderTechStack(analysis: ProjectAnalysis): string {
-  const dependencies = renderDependencies(analysis.dependencies);
-  return ["## Tech Stack", "", renderFactList(analysis.techStack), "", "### Dependencies", "", dependencies].join("\n");
+function renderTechStack(analysis: ProjectAnalysis, language: OutputLanguage): string {
+  return [
+    `## ${sectionTitle("techStack", language)}`,
+    "",
+    renderFactList(analysis.techStack, language),
+    "",
+    `### ${sectionTitle("dependencies", language)}`,
+    "",
+    renderDependencies(analysis.dependencies, language)
+  ].join("\n");
 }
 
-function renderFeatures(analysis: ProjectAnalysis): string {
-  return ["## Features", "", renderInsightList(analysis.features)].join("\n");
+function renderFeatures(analysis: ProjectAnalysis, language: OutputLanguage): string {
+  return [`## ${sectionTitle("features", language)}`, "", renderInsightList(analysis.features, language)].join("\n");
 }
 
-function renderArchitecture(analysis: ProjectAnalysis): string {
+function renderArchitecture(analysis: ProjectAnalysis, language: OutputLanguage): string {
   const directories = analysis.directories.length
     ? analysis.directories
         .map(
-          (directory) =>
-            `- [${directory.confidence}] \`${safe(directory.path)}/\` (${directory.fileCount} files): ${safe(directory.responsibility)}`
+          (directory) => {
+            const fileCount = language === "zh-CN" ? `（${directory.fileCount} 个文件）` : `(${directory.fileCount} files)`;
+            return `- [${confidenceLabel(directory.confidence, language)}] \`${safe(directory.path)}/\` ${fileCount}: ${safe(directoryResponsibility(directory.responsibility, language))}`;
+          }
         )
         .join("\n")
-    : "- [missing] No top-level source directories were found.";
+    : `- [${confidenceLabel("missing", language)}] ${generatedText("No top-level source directories were found.", language)}`;
 
-  const fileSummary = summarizeFileKinds(analysis);
-
-  return ["## Architecture", "", directories, "", "### File Mix", "", fileSummary].join("\n");
+  return [
+    `## ${sectionTitle("architecture", language)}`,
+    "",
+    directories,
+    "",
+    `### ${sectionTitle("fileMix", language)}`,
+    "",
+    summarizeFileKinds(analysis, language)
+  ].join("\n");
 }
 
-function renderInterfaces(analysis: ProjectAnalysis): string {
+function renderInterfaces(analysis: ProjectAnalysis, language: OutputLanguage): string {
   if (analysis.interfaces.length === 0) {
-    return ["## Interfaces", "", "- [missing] No API, CLI, page, or data model interfaces were detected."].join("\n");
+    const empty = language === "zh-CN"
+      ? "没有检测到 API、CLI、页面或数据模型接口。"
+      : "No API, CLI, page, or data model interfaces were detected.";
+    return [`## ${sectionTitle("interfaces", language)}`, "", `- [${confidenceLabel("missing", language)}] ${empty}`].join("\n");
   }
 
   const grouped = groupBy(analysis.interfaces, (item) => item.kind);
   const groups = [...grouped.entries()].map(([kind, items]) => {
-    const body = items.map((item) => bulletInterface(item)).join("\n");
-    return `### ${titleCase(kind)}\n\n${body}`;
+    const body = items.map((item) => bulletInterface(item, language)).join("\n");
+    return `### ${interfaceTitle(kind, language)}\n\n${body}`;
   });
 
-  return ["## Interfaces", ...groups].join("\n\n");
+  return [`## ${sectionTitle("interfaces", language)}`, ...groups].join("\n\n");
 }
 
-function renderCommands(analysis: ProjectAnalysis): string {
+function renderCommands(analysis: ProjectAnalysis, language: OutputLanguage): string {
   if (analysis.commands.length === 0) {
-    return ["## Commands", "", "- [missing] No runnable commands were found in package scripts or Makefile targets."].join("\n");
+    return [
+      `## ${sectionTitle("commands", language)}`,
+      "",
+      `- [${confidenceLabel("missing", language)}] ${generatedText("No runnable commands were found in package scripts or Makefile targets.", language)}`
+    ].join("\n");
   }
 
-  const commands = analysis.commands.map((command) => bulletCommand(command)).join("\n");
-  return ["## Commands", "", commands].join("\n");
+  const commands = analysis.commands.map((command) => bulletCommand(command, language)).join("\n");
+  return [`## ${sectionTitle("commands", language)}`, "", commands].join("\n");
 }
 
-function renderConfiguration(analysis: ProjectAnalysis): string {
+function renderConfiguration(analysis: ProjectAnalysis, language: OutputLanguage): string {
   const configFiles = analysis.configFiles.length
-    ? renderFactList(analysis.configFiles)
-    : "- [missing] No config files were detected.";
+    ? renderFactList(analysis.configFiles, language)
+    : `- [${confidenceLabel("missing", language)}] ${generatedText("No config files were detected.", language)}`;
   const envVars = analysis.envVars.length
-    ? renderFactList(analysis.envVars)
-    : "- [missing] No environment variables or safe env example files were detected.";
+    ? renderFactList(analysis.envVars, language)
+    : `- [${confidenceLabel("missing", language)}] ${generatedText("No environment variables or safe env example files were detected.", language)}`;
 
-  return ["## Configuration", "", "### Config Files", "", configFiles, "", "### Environment Variables", "", envVars].join("\n");
+  return [
+    `## ${sectionTitle("configuration", language)}`,
+    "",
+    `### ${sectionTitle("configFiles", language)}`,
+    "",
+    configFiles,
+    "",
+    `### ${sectionTitle("environmentVariables", language)}`,
+    "",
+    envVars
+  ].join("\n");
 }
 
-function renderConstraints(analysis: ProjectAnalysis): string {
-  return ["## Constraints", "", renderInsightList(analysis.constraints)].join("\n");
+function renderConstraints(analysis: ProjectAnalysis, language: OutputLanguage): string {
+  return [`## ${sectionTitle("constraints", language)}`, "", renderInsightList(analysis.constraints, language)].join("\n");
 }
 
-function renderAcceptanceCriteria(analysis: ProjectAnalysis): string {
-  const criteria = analysis.acceptanceCriteria.map((item) => `- ${item}`).join("\n");
-  return ["## Acceptance Criteria", "", criteria].join("\n");
+function renderAcceptanceCriteria(analysis: ProjectAnalysis, language: OutputLanguage): string {
+  const criteria = analysis.acceptanceCriteria.map((item) => `- ${safe(generatedText(item, language))}`).join("\n");
+  return [`## ${sectionTitle("acceptanceCriteria", language)}`, "", criteria].join("\n");
 }
 
-function renderUncertainty(analysis: ProjectAnalysis): string {
+function renderUncertainty(analysis: ProjectAnalysis, language: OutputLanguage): string {
   const missingFacts = [
     analysis.goal,
     ...analysis.targetUsers,
@@ -170,31 +234,64 @@ function renderUncertainty(analysis: ProjectAnalysis): string {
     }))
   ].filter((item) => item.confidence === "missing");
 
-  const warnings = analysis.warnings.map((warning) => `- ${warning}`);
-  const missing = missingFacts.map((fact) => bulletFact(fact));
+  const warnings = analysis.warnings.map((warning) => `- ${safe(generatedText(warning, language))}`);
+  const missing = missingFacts.map((fact) => bulletFact(fact, language));
   const content = [...warnings, ...missing];
 
   return [
-    "## Uncertainty Report",
+    `## ${sectionTitle("uncertaintyReport", language)}`,
     "",
     content.length > 0
       ? content.join("\n")
-      : "- No blocking uncertainty was found. Inferred items are marked inline."
+      : `- ${generatedText("No blocking uncertainty was found. Inferred items are marked inline.", language)}`
   ].join("\n");
 }
 
-function renderRebuildPrompt(analysis: ProjectAnalysis): string {
+function renderRebuildPrompt(analysis: ProjectAnalysis, language: OutputLanguage): string {
   const projectName = safe(analysis.projectName.value ?? "the project");
   const stack = safe(analysis.techStack.map((fact) => fact.value).filter(Boolean).join(", ") || "the detected stack");
   const features = analysis.features
     .filter((feature) => feature.confidence !== "missing")
-    .map((feature) => `- ${safe(feature.text)}`)
+    .map((feature) => `- ${safe(generatedText(feature.text, language))}`)
     .join("\n");
   const interfaces = analysis.interfaces.map((item) => `- ${item.kind}: ${safe(item.name)} (${safe(item.detail)})`).join("\n");
   const commands = analysis.commands.map((command) => `- ${safe(command.name)}: ${safe(command.command)}`).join("\n");
 
+  if (language === "zh-CN") {
+    return [
+      `## ${sectionTitle("rebuildPrompt", language)}`,
+      "",
+      generatedText("Use the following prompt with an AI coding agent:", language),
+      "",
+      "```text",
+      `重建一个与 ${projectName} 功能相似的项目。`,
+      "",
+      `使用以下技术栈和项目形态：${stack}。`,
+      "",
+      `目标：${safe(generatedText(analysis.goal.value ?? "", language))}`,
+      "",
+      "必需功能：",
+      features || "- 重建源码树和接口暗示的主要工作流。",
+      "",
+      "必需接口：",
+      interfaces || "- 保留项目暗示的主要公开接口。",
+      "",
+      "必需命令：",
+      commands || "- 按技术栈提供清晰的安装、运行、构建和测试命令。",
+      "",
+      "约束：",
+      "- 不包含真实密钥或私有环境变量值。",
+      "- 尽量保留检测到的架构和模块职责。",
+      "- 文档中需要区分已确认事实和推断行为。",
+      "",
+      "验收标准：",
+      ...analysis.acceptanceCriteria.map((criterion) => `- ${safe(generatedText(criterion, language))}`),
+      "```"
+    ].join("\n");
+  }
+
   return [
-    "## Rebuild Prompt",
+    `## ${sectionTitle("rebuildPrompt", language)}`,
     "",
     "Use the following prompt with an AI coding agent:",
     "",
@@ -220,16 +317,32 @@ function renderRebuildPrompt(analysis: ProjectAnalysis): string {
     "- Keep inferred behavior separate from confirmed facts when documenting assumptions.",
     "",
     "Acceptance criteria:",
-    ...analysis.acceptanceCriteria.map((criterion) => `- ${criterion}`),
+    ...analysis.acceptanceCriteria.map((criterion) => `- ${safe(generatedText(criterion, language))}`),
     "```"
   ].join("\n");
 }
 
-function renderExplainPrompt(analysis: ProjectAnalysis): string {
+function renderExplainPrompt(analysis: ProjectAnalysis, language: OutputLanguage): string {
   const projectName = safe(analysis.projectName.value ?? "the project");
 
+  if (language === "zh-CN") {
+    return [
+      `## ${sectionTitle("explainPrompt", language)}`,
+      "",
+      generatedText("Use the following prompt with an AI coding agent:", language),
+      "",
+      "```text",
+      `向新维护者解释 ${projectName}。`,
+      "",
+      "覆盖项目目标、目标用户、检测到的技术栈、模块职责、公开接口、配置、命令、测试策略和不确定的推断行为。",
+      "",
+      "以已确认事实为准。将推断项作为假设处理，并明确指出缺失上下文。",
+      "```"
+    ].join("\n");
+  }
+
   return [
-    "## Explanation Prompt",
+    `## ${sectionTitle("explainPrompt", language)}`,
     "",
     "Use the following prompt with an AI coding agent:",
     "",
@@ -243,15 +356,42 @@ function renderExplainPrompt(analysis: ProjectAnalysis): string {
   ].join("\n");
 }
 
-function renderHandoffPrompt(analysis: ProjectAnalysis): string {
+function renderHandoffPrompt(analysis: ProjectAnalysis, language: OutputLanguage): string {
   const projectName = safe(analysis.projectName.value ?? "the project");
-  const commands = analysis.commands.map((command) => `- Run \`${safe(command.name)}\`: \`${safe(command.command)}\``).join("\n");
   const uncertainty = analysis.warnings.length
-    ? analysis.warnings.map((warning) => `- ${safe(warning)}`).join("\n")
-    : "- No blocking uncertainty was detected.";
+    ? analysis.warnings.map((warning) => `- ${safe(generatedText(warning, language))}`).join("\n")
+    : `- ${generatedText("No blocking uncertainty was detected.", language)}`;
+
+  if (language === "zh-CN") {
+    const commands = analysis.commands
+      .map((command) => `- 运行 \`${safe(command.name)}\`：\`${safe(command.command)}\``)
+      .join("\n");
+
+    return [
+      `## ${sectionTitle("handoffPrompt", language)}`,
+      "",
+      generatedText("Use the following prompt with an AI coding agent:", language),
+      "",
+      "```text",
+      `你正在接手维护 ${projectName}。`,
+      "",
+      "以本文档中的已确认事实作为事实来源。保留检测到的架构、命令、接口、环境变量名称和测试策略。",
+      "",
+      "维护者交接清单：",
+      commands || "- 编辑前先从项目清单中确认安装、运行、构建和测试命令。",
+      "",
+      `${sectionTitle("knownUncertainty", language)}：`,
+      uncertainty,
+      "",
+      "修改前，先总结预期改动、受影响模块、风险和验证命令。",
+      "```"
+    ].join("\n");
+  }
+
+  const commands = analysis.commands.map((command) => `- Run \`${safe(command.name)}\`: \`${safe(command.command)}\``).join("\n");
 
   return [
-    "## Handoff Prompt",
+    `## ${sectionTitle("handoffPrompt", language)}`,
     "",
     "Use the following prompt with an AI coding agent:",
     "",
@@ -271,21 +411,21 @@ function renderHandoffPrompt(analysis: ProjectAnalysis): string {
   ].join("\n");
 }
 
-function renderModePrompt(analysis: ProjectAnalysis, mode: Mode): string {
+function renderModePrompt(analysis: ProjectAnalysis, mode: Mode, language: OutputLanguage): string {
   if (mode === "explain") {
-    return renderExplainPrompt(analysis);
+    return renderExplainPrompt(analysis, language);
   }
 
   if (mode === "handoff") {
-    return renderHandoffPrompt(analysis);
+    return renderHandoffPrompt(analysis, language);
   }
 
-  return renderRebuildPrompt(analysis);
+  return renderRebuildPrompt(analysis, language);
 }
 
-function renderDependencies(dependencies: DependencySummary[]): string {
+function renderDependencies(dependencies: DependencySummary[], language: OutputLanguage): string {
   if (dependencies.length === 0) {
-    return "- [missing] No dependencies were found in supported manifests.";
+    return `- [${confidenceLabel("missing", language)}] ${generatedText("No dependencies were found in supported manifests.", language)}`;
   }
 
   return dependencies
@@ -297,54 +437,54 @@ function renderDependencies(dependencies: DependencySummary[]): string {
     .join("\n");
 }
 
-function summarizeFileKinds(analysis: ProjectAnalysis): string {
+function summarizeFileKinds(analysis: ProjectAnalysis, language: OutputLanguage): string {
   const grouped = groupBy(analysis.files, (file) => file.kind);
   return [...grouped.entries()]
     .sort((left, right) => right[1].length - left[1].length)
-    .map(([kind, files]) => `- ${titleCase(kind)}: ${files.length}`)
+    .map(([kind, files]) => `- ${fileKindLabel(kind, language)}: ${files.length}`)
     .join("\n");
 }
 
-function renderFactList(facts: Fact[]): string {
+function renderFactList(facts: Fact[], language: OutputLanguage): string {
   if (facts.length === 0) {
-    return "- [missing] No facts found.";
+    return `- [${confidenceLabel("missing", language)}] ${language === "zh-CN" ? "没有发现事实。" : "No facts found."}`;
   }
 
-  return facts.map((fact) => bulletFact(fact)).join("\n");
+  return facts.map((fact) => bulletFact(fact, language)).join("\n");
 }
 
-function renderInsightList(insights: Insight[]): string {
+function renderInsightList(insights: Insight[], language: OutputLanguage): string {
   if (insights.length === 0) {
-    return "- [missing] No insights found.";
+    return `- [${confidenceLabel("missing", language)}] ${language === "zh-CN" ? "没有发现洞察。" : "No insights found."}`;
   }
 
   return insights
     .map((insight) => {
       const evidence = insight.evidence ? ` _(source: ${safe(insight.evidence)})_` : "";
-      return `- [${insight.confidence}] ${safe(insight.text)}${evidence}`;
+      return `- [${confidenceLabel(insight.confidence, language)}] ${safe(generatedText(insight.text, language))}${evidence}`;
     })
     .join("\n");
 }
 
-function bulletFact(fact: Fact): string {
-  const value = fact.value ? `: ${safe(fact.value)}` : "";
+function bulletFact(fact: Fact, language: OutputLanguage): string {
+  const value = fact.value ? `: ${safe(generatedText(fact.value, language))}` : "";
   const evidence = fact.evidence ? ` _(source: ${safe(fact.evidence)})_` : "";
-  return `- [${fact.confidence}] ${safe(fact.label)}${value}${evidence}`;
+  return `- [${confidenceLabel(fact.confidence, language)}] ${safe(factLabel(fact.label, language))}${value}${evidence}`;
 }
 
-function bulletInterface(item: InterfaceSummary): string {
+function bulletInterface(item: InterfaceSummary, language: OutputLanguage): string {
   const evidence = item.evidence ? ` _(source: ${safe(item.evidence)})_` : "";
-  return `- [${item.confidence}] \`${safe(item.name)}\`: ${safe(item.detail)}${evidence}`;
+  return `- [${confidenceLabel(item.confidence, language)}] \`${safe(item.name)}\`: ${safe(item.detail)}${evidence}`;
 }
 
-function bulletCommand(command: CommandSummary): string {
-  return `- [confirmed] \`${safe(command.name)}\`: \`${safe(command.command)}\` _(source: ${safe(command.source)})_`;
+function bulletCommand(command: CommandSummary, language: OutputLanguage): string {
+  return `- [${confidenceLabel("confirmed", language)}] \`${safe(command.name)}\`: \`${safe(command.command)}\` _(source: ${safe(command.source)})_`;
 }
 
-function formatFactInline(fact: Fact): string {
+function formatFactInline(fact: Fact, language: OutputLanguage): string {
   const value = safe(fact.value ?? fact.label);
   const evidence = fact.evidence ? `, source: ${safe(fact.evidence)}` : "";
-  return `\`${value}\` [${fact.confidence}${evidence}]`;
+  return `\`${value}\` [${confidenceLabel(fact.confidence, language)}${evidence}]`;
 }
 
 function formatBytes(bytes: number): string {
@@ -374,7 +514,19 @@ function groupBy<T, TKey>(items: T[], getKey: (item: T) => TKey): Map<TKey, T[]>
   return grouped;
 }
 
-function titleCase(value: string): string {
+function interfaceTitle(value: InterfaceSummary["kind"], language: OutputLanguage): string {
+  if (language === "zh-CN") {
+    const labels: Record<InterfaceSummary["kind"], string> = {
+      api: "API",
+      cli: "CLI",
+      "data-model": "数据模型",
+      module: "模块",
+      page: "页面"
+    };
+
+    return labels[value];
+  }
+
   if (value === "api") {
     return "API";
   }
