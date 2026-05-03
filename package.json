@@ -1,0 +1,37 @@
+{
+  "name": "reverse-prompt",
+  "version": "0.1.0",
+  "description": "A local-first CLI that reverse-engineers a codebase into an AI-ready project reconstruction prompt.",
+  "type": "module",
+  "bin": {
+    "reverse-prompt": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.test.*",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test \"dist/**/*.test.js\"",
+    "check": "tsc -p tsconfig.json --noEmit"
+  },
+  "keywords": [
+    "ai",
+    "prompt",
+    "codebase",
+    "cli",
+    "repository",
+    "reverse-engineering"
+  ],
+  "author": "",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}
